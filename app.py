@@ -37,6 +37,45 @@ def suggest_tax_rates(work_gross_income: float):
     return pension_rate, work_rate
 
 
+from flask import Flask, render_template, request
+from datetime import date
+import math
+
+from pension_models import (
+    PersonConfig,
+    CapitalAccount,
+    DefinedBenefitPension,
+    estimate_itp2_annual_pension_at_65,
+    estimate_itpk_future_capital,
+)
+
+from simulator import (
+    max_sustainable_net_withdrawal,
+    earliest_retirement_age,
+    simulate_yearly_breakdown,
+    compute_heatmap,
+)
+
+app = Flask(__name__)
+
+
+def suggest_tax_rates(work_gross_income: float):
+    """
+    Groft bud på effektive skattesatser baseret på årlig løn.
+    Returnerer (pension_sats, løn_sats) som fraktioner (0.30 = 30%).
+    """
+    if work_gross_income <= 500_000:
+        pension_rate = 0.22
+        work_rate = 0.27
+    elif work_gross_income <= 900_000:
+        pension_rate = 0.25
+        work_rate = 0.34
+    else:
+        pension_rate = 0.30
+        work_rate = 0.49
+    return pension_rate, work_rate
+
+
 def build_setup_from_form(form):
     def get_float(name, default):
         value = form.get(name, "").strip()
@@ -57,14 +96,14 @@ def build_setup_from_form(form):
             age_days = (today - birthdate).days
             current_age = age_days / 365.25
         except ValueError:
-            current_age = get_float("current_age", 51)
+            current_age = get_float("current_age", 50)
     else:
-        current_age = get_float("current_age", 51)
+        current_age = get_float("current_age", 50)
 
     horizon_age = get_float("horizon_age", 95)
 
     # Løn først – bruges til skatteforslag
-    work_gross_income = get_float("work_gross_income", 1_630_000)
+    work_gross_income = get_float("work_gross_income", 600_000)
 
     # Rå skattefelter
     income_tax_rate_pension_raw = form.get("income_tax_rate_pension", "").strip()
@@ -109,9 +148,9 @@ def build_setup_from_form(form):
     itp2_use_retire_age = form.get("itp2_use_retire_age") == "on"
 
     # Kapital
-    isk_balance = get_float("isk_balance", 2_000_000)
-    private_pension_balance = get_float("private_pension_balance", 2_300_000)
-    itpk_balance_override = get_float("itpk_balance_override", 1_850_000)
+    isk_balance = get_float("isk_balance", 0)
+    private_pension_balance = get_float("private_pension_balance", 0)
+    itpk_balance_override = get_float("itpk_balance_override", 0)
 
     # Valuta + engangsbeløb
     private_currency = get_str("private_currency", "SEK")
@@ -125,12 +164,12 @@ def build_setup_from_form(form):
     salary_growth_decimal = salary_growth_percent / 100.0
 
     # Reduceret forbrug
-    reduce_70 = get_float("reduce_70", 10)
-    reduce_75 = get_float("reduce_75", 10)
-    reduce_80 = get_float("reduce_80", 10)
+    reduce_70 = get_float("reduce_70", 0)
+    reduce_75 = get_float("reduce_75", 0)
+    reduce_80 = get_float("reduce_80", 0)
 
     # Scenarie (bruges også til ITPK)
-    retire_age = get_float("retire_age", 60)
+    retire_age = get_float("retire_age", 65)
 
     # Konverter DKK → SEK hvis relevant
     if private_currency == "DKK":
@@ -146,7 +185,7 @@ def build_setup_from_form(form):
         work_gross_income=work_gross_income,
         itp2_years_in_plan=itp2_years,
         itp2_has_full_30_years=False,
-        salary_growth=salary_growth_percent,  # gemt som % (2.0)
+        salary_growth=salary_growth_percent,  # gemt som procent
         reduce_70=reduce_70,
         reduce_75=reduce_75,
         reduce_80=reduce_80,
@@ -188,7 +227,6 @@ def build_setup_from_form(form):
     )
 
     # --- Kapital-konti ---
-    # ISK / frie midler – kan bruges hele vejen
     isk = CapitalAccount(
         name="ISK/aktier",
         balance_now=isk_balance,
@@ -213,7 +251,7 @@ def build_setup_from_form(form):
             annual_contribution=0.0,
             contrib_stop_age=65.0,
             tax_on_withdrawal=0.30,
-            priority=0,  # bruges før ISK
+            priority=0,
         )
         privat_pension.withdraw_start_age = 65.0
         privat_pension.withdraw_end_age = privat_pension.withdraw_start_age + 10.0
@@ -251,57 +289,44 @@ def build_setup_from_form(form):
 
 @app.route("/", methods=["GET", "POST"])
 def index():
-    # Sprog fra query (GET) eller default
-    lang = request.args.get("lang", "da")
-    if lang not in ("da", "sv"):
-        lang = "da"
-
+    # Kun neutrale/ikke-personlige defaults til UI
     form_defaults = {
-        "birthdate": "1973-12-17",
-        "current_age": 51,
+        "birthdate": "",
+        "current_age": "",
         "horizon_age": 95,
-        "income_tax_rate_pension": 30,
-        "income_tax_rate_work": 49,
-        "work_gross_income": 1_630_000,
-        "itp2_years": 20,
-        "itp2_pension_annual": 247_380,
-        "itp2_start_age": 55,
-        "itp2_term_years": 10,
-        "itp2_monthly": 47_600,
-        "public_pension_annual": 180_000,
-        "isk_balance": 2_000_000,
-        "private_pension_balance": 2_300_000,
-        "itpk_balance_override": 1_566_000,
-        "annual_return": 4,
-        "salary_growth": 2,
-        "retire_age": 55,
-        "target_net_month": 50_000,
-        "private_currency": "DKK",
+        "income_tax_rate_pension": 30,  # vises i %
+        "income_tax_rate_work": 35,      # vises i %
+        "work_gross_income": "",
+        "itp2_years": "",
+        "itp2_pension_annual": "",
+        "itp2_start_age": "",
+        "itp2_term_years": "",
+        "itp2_monthly": "",
+        "public_pension_annual": "",
+        "isk_balance": "",
+        "private_pension_balance": "",
+        "itpk_balance_override": "",
+        "annual_return": "",
+        "salary_growth": "",
+        "retire_age": "",
+        "target_net_month": "",
+        "private_currency": "SEK",
         "dkk_to_sek": 1.55,
-        "private_lump_amount": 385_000,
-        "private_lump_age": 65,
-        "reduce_70": 10,
-        "reduce_75": 10,
-        "reduce_80": 10,
-        "itp2_use_retire_age": "",
-        "lang": lang,
+        "private_lump_amount": "",
+        "private_lump_age": "",
+        "reduce_70": "",
+        "reduce_75": "",
+        "reduce_80": "",
+        "itp2_use_retire_age": "",  # checkbox
     }
 
     if request.method == "POST":
-        # Sprog kommer nu primært fra formen
-        lang = request.form.get("lang", lang)
-        if lang not in ("da", "sv"):
-            lang = "da"
-
         person, capital_accounts, pensions = build_setup_from_form(request.form)
 
-        retire_age = float(request.form.get("retire_age", form_defaults["retire_age"]))
-        target_net_month = float(
-            request.form.get("target_net_month", form_defaults["target_net_month"])
-        )
+        retire_age = float(request.form.get("retire_age", person.current_age))
+        target_net_month = float(request.form.get("target_net_month", 0) or 0)
         target_net_year = target_net_month * 12
 
-        # Maks bæredygtigt forbrug for valgt pensionsalder
         max_net_year = max_sustainable_net_withdrawal(
             person,
             retirement_age=retire_age,
@@ -312,7 +337,6 @@ def index():
             tolerance=500.0,
         )
 
-        # Tidligste mulige pensionsalder for ønsket netto/md
         earliest = earliest_retirement_age(
             person,
             target_net_withdrawal_per_year=target_net_year,
@@ -324,7 +348,6 @@ def index():
         )
         earliest_display = round(earliest) if earliest is not None else None
 
-        # Årsfordeling for valgt scenarie
         yearly = simulate_yearly_breakdown(
             person=person,
             retirement_age=retire_age,
@@ -349,7 +372,6 @@ def index():
             "capital_withdraw": [row["capital_net_withdraw"] for row in yearly],
         }
 
-        # Heatmap – start ved din aktuelle alder (oprundet)
         min_heat_age = math.ceil(person.current_age)
         heatmap_data = compute_heatmap(
             person=person,
@@ -362,7 +384,7 @@ def index():
             net_step=5_000,
         )
 
-        # Kurve – maks bæredygtigt netto/md vs. pensionsalder
+        # Kurve – max netto/md vs pensionsalder
         max_curve_ages = list(range(min_heat_age, 71))
         max_curve_month = []
         for age in max_curve_ages:
@@ -385,7 +407,7 @@ def index():
         results = {
             "retire_age": retire_age,
             "max_net_year": round(max_net_year),
-            "max_net_month": round(max_net_year / 12),
+            "max_net_month": round(max_net_year / 12) if max_net_year > 0 else 0,
             "target_net_month": target_net_month,
             "earliest_age": earliest_display,
             "yearly_breakdown": yearly,
@@ -399,13 +421,11 @@ def index():
         form["current_age"] = f"{person.current_age:.1f}"
         form["birthdate"] = request.form.get("birthdate", form_defaults["birthdate"])
         form["itp2_use_retire_age"] = "on" if request.form.get("itp2_use_retire_age") else ""
-        form["lang"] = lang
 
-        return render_template("index.html", form=form, results=results, lang=lang)
+        return render_template("index.html", form=form, results=results)
 
     # GET
-    form_defaults["lang"] = lang
-    return render_template("index.html", form=form_defaults, results=None, lang=lang)
+    return render_template("index.html", form=form_defaults, results=None)
 
 
 if __name__ == "__main__":
