@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="{{ 'sv' if lang == 'sv' else 'da' }}">
+<head>
+    <meta charset="utf-8">
+    <title>
+        {% if lang == 'sv' %}
+            Pensionskalkyl (Sverige / ITP2 / ITPK)
+        {% else %}
+            Retirement Calculator (Sverige / ITP2 / ITPK)
+        {% endif %}
+    </title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            margin: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        h1 {
+            margin-top: 0;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px 24px;
+        }
+        label {
+            display: block;
+            font-size: 0.85rem;
+            color: #333;
+        }
+        input, select {
+            width: 100%;
+            padding: 6px 8px;
+            font-size: 0.9rem;
+            box-sizing: border-box;
+        }
+        .section-title {
+            margin-top: 24px;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        .btn-row {
+            margin-top: 20px;
+        }
+        button {
+            padding: 8px 16px;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+        .results {
+            margin-top: 24px;
+            padding: 16px;
+            background: #f0f8ff;
+            border-radius: 8px;
+        }
+        .results h2 {
+            margin-top: 0;
+        }
+        .note {
+            margin-top: 10px;
+            font-size: 0.8rem;
+            color: #666;
+        }
+        table {
+            border-collapse: collapse;
+            margin-top: 16px;
+            width: 100%;
+            font-size: 0.8rem;
+        }
+        th, td {
+            border: 1px solid #ccc;
+            padding: 4px 6px;
+            text-align: right;
+        }
+        th {
+            background: #e9f2ff;
+        }
+        th:first-child,
+        td:first-child {
+            text-align: left;
+        }
+        .chart-container {
+            margin-top: 24px;
+        }
+        .chart-container canvas {
+            max-width: 100%;
+        }
+
+        /* Print-venlig styling */
+        @media print {
+            body {
+                background: #ffffff;
+                margin: 0;
+            }
+            .container {
+                box-shadow: none;
+                border-radius: 0;
+                max-width: 100%;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .results {
+                page-break-inside: avoid;
+            }
+        }
+    </style>
+
+    <!-- Chart.js + matrix plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-matrix@1.3.0/dist/chartjs-chart-matrix.min.js"></script>
+</head>
+
+<body>
+<div class="container">
+    <h1>
+        {% if lang == 'sv' %}
+            Pensionskalkyl (Sverige / ITP2 / ITPK)
+        {% else %}
+            Retirement Calculator (Sverige / ITP2 / ITPK)
+        {% endif %}
+    </h1>
+
+    <!-- Formular (skjules ved print) -->
+    <form method="post" class="no-print">
+        <!-- Sprogvalg -->
+       <div class="section-title">
+    {% if lang == 'sv' %}Språk{% else %}Sprog{% endif %}
+</div>
+<div class="grid">
+    <div style="display: flex; gap: 8px; align-items: flex-end;">
+        <div style="flex: 1;">
+            <label>
+                {% if lang == 'sv' %}Välj språk{% else %}Vælg sprog{% endif %}
+            </label>
+            <select name="lang">
+                <option value="da" {% if form.lang == 'da' %}selected{% endif %}>Dansk</option>
+                <option value="sv" {% if form.lang == 'sv' %}selected{% endif %}>Svenska</option>
+            </select>
+        </div>
+        <div>
+            <button type="submit" name="action" value="change_lang">
+                OK
+            </button>
+        </div>
+    </div>
+</div>
+
+
+        <div class="section-title">
+            {% if lang == 'sv' %}Person & skatt{% else %}Person & skat{% endif %}
+        </div>
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Födelsedatum{% else %}Fødselsdato{% endif %}
+                </label>
+                <input type="date" name="birthdate" value="{{ form.birthdate }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Ålder idag{% else %}Alder i dag{% endif %}
+                </label>
+                <input type="number" step="0.1" name="current_age" value="{{ form.current_age }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Horisontålder (t.ex. 95){% else %}Horisontalder (fx 95){% endif %}
+                </label>
+                <input type="number" step="1" name="horizon_age" value="{{ form.horizon_age }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Effektiv skatt på pension (%) {% else %}Effektiv skat på pension (%) {% endif %}
+                </label>
+                <input type="number" step="0.1" name="income_tax_rate_pension" value="{{ form.income_tax_rate_pension }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Effektiv skatt på lön (%) {% else %}Effektiv skat på løn (%) {% endif %}
+                </label>
+                <input type="number" step="0.1" name="income_tax_rate_work" value="{{ form.income_tax_rate_work }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Årslön (brutto, SEK){% else %}Årlig bruttoløn (SEK){% endif %}
+                </label>
+                <input type="number" step="1000" name="work_gross_income" value="{{ form.work_gross_income }}">
+            </div>
+        </div>
+
+        <div class="section-title">
+            {% if lang == 'sv' %}ITP2 / allmän pension{% else %}ITP2 / offentlig pension{% endif %}
+        </div>
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}
+                        År i ITP2 vid 65 (används bara om ITP2-belopp inte är ifyllt)
+                    {% else %}
+                        År i ITP2 ved 65 (bruges kun hvis ITP2-beløb ikke er udfyldt)
+                    {% endif %}
+                </label>
+                <input type="number" step="0.1" name="itp2_years" value="{{ form.itp2_years }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}
+                        Allmän pension per år (SEK, vid 65)
+                    {% else %}
+                        Allmän pension årligt (SEK, ved 65)
+                    {% endif %}
+                </label>
+                <input type="number" step="1000" name="public_pension_annual" value="{{ form.public_pension_annual }}">
+            </div>
+
+            <div>
+                <label>
+                    {% if lang == 'sv' %}ITP2 startålder (år){% else %}ITP2 startalder (år){% endif %}
+                </label>
+                <input type="number" step="0.5" name="itp2_start_age" value="{{ form.itp2_start_age }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}ITP2-utbetalning per månad (SEK){% else %}ITP2 udbetaling pr. måned (SEK){% endif %}
+                </label>
+                <input type="number" step="100" name="itp2_monthly" value="{{ form.itp2_monthly }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}ITP2 utbetalningsperiod (år){% else %}ITP2 udbetalingsperiode (år){% endif %}
+                </label>
+                <input type="number" step="1" name="itp2_term_years" value="{{ form.itp2_term_years }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}
+                        ITP2 pension per år (SEK, fallback från Alecta – bara om kr/mån = 0)
+                    {% else %}
+                        ITP2 pension årligt (SEK, fallback fra Alecta – kun hvis kr/mån = 0)
+                    {% endif %}
+                </label>
+                <input type="number" step="1000" name="itp2_pension_annual" value="{{ form.itp2_pension_annual }}">
+            </div>
+            <div>
+                <label>
+                    <input type="checkbox" name="itp2_use_retire_age"
+                        {% if form.itp2_use_retire_age %}checked{% endif %}>
+                    {% if lang == 'sv' %}
+                        Använd vald pensionsålder som ITP2-start (min 55 år)
+                    {% else %}
+                        Brug valgt pensionsalder som ITP2-start (min 55 år)
+                    {% endif %}
+                </label>
+            </div>
+        </div>
+        <p class="note">
+            {% if lang == 'sv' %}
+                Tips: Fyll helst i <strong>startålder, kr/mån och antal år</strong> direkt från Alecta
+                (t.ex. 60 år, 79&nbsp;058 kr/mån, 10 år).<br>
+                Om <strong>ITP2-utbetalning per månad</strong> är 0 kan du använda
+                <strong>ITP2 pension per år</strong> som fallback (årsbelopp från Alecta).
+                Om båda är 0 används en förenklad uppskattning av ITP2.
+            {% else %}
+                Tip: Udfyld helst <strong>startalder, kr/mån og antal år</strong> direkte fra Alecta
+                (f.eks. 60 år, 79&nbsp;058 kr/mån, 10 år).<br>
+                Hvis <strong>ITP2 udbetaling pr. måned</strong> er 0, kan du bruge
+                <strong>ITP2 pension årligt</strong> som fallback (årligt beløb fra Alecta).
+                Hvis begge er 0, bruges en forenklet ITP2-beregning.
+            {% endif %}
+        </p>
+
+        <div class="section-title">
+            {% if lang == 'sv' %}Kapital{% else %}Kapital{% endif %}
+        </div>
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}ISK / fria medel saldo (SEK){% else %}ISK / frie midler saldo (SEK){% endif %}
+                </label>
+                <input type="number" step="1000" name="isk_balance" value="{{ form.isk_balance }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Privat pensionssaldo{% else %}Privat pensionssaldo{% endif %}
+                </label>
+                <input type="number" step="1000" name="private_pension_balance" value="{{ form.private_pension_balance }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}
+                        ITPK saldo nu (SEK, 0 = låt systemet beräkna)
+                    {% else %}
+                        ITPK saldo nu (SEK, 0 = lad systemet beregne)
+                    {% endif %}
+                </label>
+                <input type="number" step="1000" name="itpk_balance_override" value="{{ form.itpk_balance_override }}">
+            </div>
+        </div>
+
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Valuta för privat pension{% else %}Valuta for privat pension{% endif %}
+                </label>
+                <select name="private_currency">
+                    <option value="SEK" {{ 'selected' if form.private_currency == 'SEK' else '' }}>SEK</option>
+                    <option value="DKK" {{ 'selected' if form.private_currency != 'SEK' else '' }}>DKK</option>
+                </select>
+            </div>
+            <div>
+                <label>DKK → SEK</label>
+                <input type="number" step="0.01" name="dkk_to_sek" value="{{ form.dkk_to_sek }}">
+            </div>
+        </div>
+
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}
+                        Engångsutbetalning privat pension (samma valuta som privat pension)
+                    {% else %}
+                        Privat pension engangsudbetaling (samme valuta som privat pension)
+                    {% endif %}
+                </label>
+                <input type="number" step="1000" name="private_lump_amount" value="{{ form.private_lump_amount }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Ålder för engångsutbetalning{% else %}Alder for engangsudbetaling{% endif %}
+                </label>
+                <input type="number" step="0.5" name="private_lump_age" value="{{ form.private_lump_age }}">
+            </div>
+        </div>
+
+        <div class="section-title">
+            {% if lang == 'sv' %}Antaganden{% else %}Antagelser{% endif %}
+        </div>
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Årlig avkastning (%) {% else %}Årligt investeringsafkast (%) {% endif %}
+                </label>
+                <input type="number" step="0.1" name="annual_return" value="{{ form.annual_return }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Årlig löneökning (%) {% else %}Årlig lønvækst (%) {% endif %}
+                </label>
+                <input type="number" step="0.1" name="salary_growth" value="{{ form.salary_growth }}">
+            </div>
+        </div>
+
+        <div class="section-title">
+            {% if lang == 'sv' %}Scenario{% else %}Scenarie{% endif %}
+        </div>
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Vald pensionsålder (för "max uttag"){% else %}Valgt pensionsalder (bruges til "maks forbrug"){% endif %}
+                </label>
+                <input type="number" step="0.5" name="retire_age" value="{{ form.retire_age }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Önskat nettouttag per månad (SEK){% else %}Ønsket nettoforbrug pr. måned (SEK){% endif %}
+                </label>
+                <input type="number" step="1000" name="target_net_month" value="{{ form.target_net_month }}">
+            </div>
+        </div>
+
+        <div class="section-title">
+            {% if lang == 'sv' %}Reducerat uttag (valfritt){% else %}Reduceret forbrug (valgfrit){% endif %}
+        </div>
+        <div class="grid">
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Reducer vid 70 år (%) {% else %}Reducer ved 70 år (%) {% endif %}
+                </label>
+                <input type="number" name="reduce_70" value="{{ form.reduce_70 }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Reducer vid 75 år (%) {% else %}Reducer ved 75 år (%) {% endif %}
+                </label>
+                <input type="number" name="reduce_75" value="{{ form.reduce_75 }}">
+            </div>
+            <div>
+                <label>
+                    {% if lang == 'sv' %}Reducer vid 80 år (%) {% else %}Reducer ved 80 år (%) {% endif %}
+                </label>
+                <input type="number" name="reduce_80" value="{{ form.reduce_80 }}">
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button type="submit">
+                {% if lang == 'sv' %}Beräkna{% else %}Beregn{% endif %}
+            </button>
+        </div>
+    </form>
+
+    {% if results %}
+    <div class="results">
+        <!-- PDF-knap -->
+        <div class="btn-row no-print" style="text-align: right;">
+            <button type="button" onclick="window.print()">
+                {% if lang == 'sv' %}Ladda ner som PDF{% else %}Download som PDF{% endif %}
+            </button>
+        </div>
+
+        <h2>
+            {% if lang == 'sv' %}Resultat{% else %}Resultater{% endif %}
+        </h2>
+        <p>
+            <strong>
+                {% if lang == 'sv' %}Max nettouttag{% else %}Maks nettoforbrug{% endif %}
+            </strong>
+            {% if lang == 'sv' %}
+                om du går i pension vid {{ results.retire_age|round|int }} års ålder:<br>
+            {% else %}
+                hvis du går på pension som {{ results.retire_age }}-årig:<br>
+            {% endif %}
+            ≈ {{ "{:,.0f}".format(results.max_net_year) }} SEK/år
+            (≈ {{ "{:,.0f}".format(results.max_net_month) }} SEK/
+            {% if lang == 'sv' %}mån{% else %}md{% endif %})
+        </p>
+        <p>
+            <strong>
+                {% if lang == 'sv' %}Tidigaste pensionsålder{% else %}Tidligste pensionsalder{% endif %}
+            </strong>
+            {% if lang == 'sv' %}
+                för {{ "{:,.0f}".format(results.target_net_month) }} SEK netto/mån:
+            {% else %}
+                for {{ "{:,.0f}".format(results.target_net_month) }} SEK netto/md:
+            {% endif %}
+            <br>
+            {% if results.earliest_age %}
+                {% if lang == 'sv' %}
+                    ≈ {{ "%.0f"|format(results.earliest_age) }} år
+                {% else %}
+                    ≈ {{ "%.0f"|format(results.earliest_age) }} år
+                {% endif %}
+            {% else %}
+                {% if lang == 'sv' %}
+                    Inte möjligt före 70 års ålder med nuvarande antaganden.
+                {% else %}
+                    Ikke muligt inden 70 år med de nuværende antagelser.
+                {% endif %}
+            {% endif %}
+        </p>
+        <p class="note">
+            {% if lang == 'sv' %}
+                Obs: Detta är en förenklad modell (ingen inflation, förenklade skatteregler,
+                grov modellering av ITP2/ITPK). Använd den som planeringsverktyg.
+            {% else %}
+                Bemærk: Dette er en forenklet model (ingen inflation, forenklede skatteregler,
+                grov modellering af ITP2/ITPK). Brug det som planlægningsværktøj.
+            {% endif %}
+        </p>
+
+        {% if results.yearly_breakdown %}
+            <h2>
+                {% if lang == 'sv' %}Årsvis fördelning (pensioner och kapital){% else %}Årsvis fordeling (pensioner og kapital){% endif %}
+            </h2>
+
+            {% if results.chart_data %}
+            <div class="chart-container">
+                <h3>
+                    {% if lang == 'sv' %}Kapital över tid{% else %}Kapital over tid{% endif %}
+                </h3>
+                <canvas id="capitalChart" height="120"></canvas>
+            </div>
+            {% endif %}
+
+            {% if results.income_chart_data %}
+            <div class="chart-container">
+                <h3>
+                    {% if lang == 'sv' %}Inkomster och uttag över tid{% else %}Indkomst og kapitaludtag over tid{% endif %}
+                </h3>
+                <canvas id="incomeChart" height="140"></canvas>
+            </div>
+            {% endif %}
+
+            {% if results.heatmap_data %}
+            <div class="chart-container">
+                <h3>
+                    {% if lang == 'sv' %}
+                        Heatmap – kombination av pensionsålder och nettouttag
+                    {% else %}
+                        Heatmap – kombination af pensionsalder og nettoforbrug
+                    {% endif %}
+                </h3>
+                <p class="note">
+                    {% if lang == 'sv' %}
+                        Grön = robust plan, Gul = sårbar (lågt minimikapital), Röd = planen håller inte.
+                    {% else %}
+                        Grøn = robust plan, Gul = sårbar (lav minimumskapital), Rød = planen holder ikke.
+                    {% endif %}
+                </p>
+                <canvas id="heatmap" height="200"></canvas>
+            </div>
+            {% endif %}
+
+            <table>
+                <tr>
+                    <th>{% if lang == 'sv' %}Ålder{% else %}Alder{% endif %}</th>
+                    <th>{% if lang == 'sv' %}Lön (brutto){% else %}Løn (brutto){% endif %}</th>
+                    <th>ITP2 (brutto)</th>
+                    <th>{% if lang == 'sv' %}Allmän pension (brutto){% else %}Allmän pension (brutto){% endif %}</th>
+                    <th>ITPK (brutto)</th>
+                    <th>
+                        {% if lang == 'sv' %}
+                            Privat pension (netto, skatt dragen)
+                        {% else %}
+                            Privat pension (netto, skat er trukket)
+                        {% endif %}
+                    </th>
+                    <th>
+                        {% if lang == 'sv' %}Privat engångsbelopp{% else %}Privat engangsbeløb{% endif %}
+                    </th>
+                    <th>
+                        {% if lang == 'sv' %}Kapitaluttag netto{% else %}Kapitaludtag netto{% endif %}
+                    </th>
+                    <th>
+                        {% if lang == 'sv' %}Totalt kapital vid årets slut{% else %}Samlet kapital ultimo{% endif %}
+                    </th>
+                    <th>
+                        {% if lang == 'sv' %}Saldo ISK / fria medel{% else %}Saldo ISK / frie midler{% endif %}
+                    </th>
+                    <th>
+                        {% if lang == 'sv' %}Plan ok?{% else %}Plan ok?{% endif %}
+                    </th>
+                </tr>
+
+                {% for row in results.yearly_breakdown %}
+                <tr>
+                    <td>{{ "%.0f"|format(row.age) }}</td>
+                    <td>{{ "{:,.0f}".format(row.gross_income) }}</td>
+                    <td>{{ "{:,.0f}".format(row.itp2) }}</td>
+                    <td>{{ "{:,.0f}".format(row.public_pension) }}</td>
+                    <td>{{ "{:,.0f}".format(row.itpk) }}</td>
+                    <td>{{ "{:,.0f}".format(row.private_pension_withdraw) }}</td>
+                    <td>{{ "{:,.0f}".format(row.private_lump_sum) }}</td>
+                    <td>{{ "{:,.0f}".format(row.capital_net_withdraw) }}</td>
+                    <td>{{ "{:,.0f}".format(row.capital_end_of_year) }}</td>
+                    <td>{{ "{:,.0f}".format(row.isk_balance) }}</td>
+                    <td>{% if row.failed_this_year %}❌{% else %}✅{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+{% if results %}
+<script>
+    // 1) Kapital-graf
+    {% if results.chart_data %}
+    const capitalData = {{ results.chart_data | tojson }};
+    const capitalCanvas = document.getElementById('capitalChart');
+    if (capitalCanvas) {
+        const capitalCtx = capitalCanvas.getContext('2d');
+        const capitalLabels = capitalData.ages.map(a => Math.round(a));  // hele år
+
+        new Chart(capitalCtx, {
+            type: 'line',
+            data: {
+                labels: capitalLabels,
+                datasets: [
+                    {
+                        label: '{% if lang == "sv" %}Totalt kapital vid årets slut (SEK){% else %}Samlet kapital ultimo (SEK){% endif %}',
+                        data: capitalData.capital,
+                        borderWidth: 2,
+                        tension: 0.2
+                    },
+                    {
+                        label: 'ISK / {% if lang == "sv" %}fria medel{% else %}frie midler{% endif %} (SEK)',
+                        data: capitalData.isk,
+                        borderWidth: 2,
+                        borderDash: [5, 5],
+                        tension: 0.2
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    x: {
+                        title: { display: true, text: '{% if lang == "sv" %}Ålder (år){% else %}Alder (år){% endif %}' }
+                    },
+                    y: {
+                        title: { display: true, text: 'SEK' },
+                        ticks: {
+                            callback(value) {
+                                if (value >= 1000000) {
+                                    return (value / 1000000).toFixed(1) + ' M';
+                                }
+                                return value.toLocaleString('da-SE');
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label(context) {
+                                const v = context.parsed.y || 0;
+                                return context.dataset.label + ': ' + v.toLocaleString('da-SE') + ' SEK';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+    {% endif %}
+
+    // 2) Indkomst / indkomstgraf (stacked bar)
+    {% if results.income_chart_data %}
+    const incomeData = {{ results.income_chart_data | tojson }};
+    const incomeCanvas = document.getElementById('incomeChart');
+    if (incomeCanvas) {
+        const incomeCtx = incomeCanvas.getContext('2d');
+        const incomeLabels = incomeData.ages.map(a => Math.round(a));  // hele år
+
+        new Chart(incomeCtx, {
+            type: 'bar',
+            data: {
+                labels: incomeLabels,
+                datasets: [
+                    { label: '{% if lang == "sv" %}Lön (brutto){% else %}Løn (brutto){% endif %}', data: incomeData.gross_income, stack: 'income' },
+                    { label: 'ITP2 (brutto)', data: incomeData.itp2, stack: 'income' },
+                    { label: '{% if lang == "sv" %}Allmän pension{% else %}Allmän pension{% endif %}', data: incomeData.public_pension, stack: 'income' },
+                    { label: 'ITPK (brutto)', data: incomeData.itpk, stack: 'income' },
+                    { label: '{% if lang == "sv" %}Privat pension (netto){% else %}Privat pension (netto){% endif %}', data: incomeData.private_pension, stack: 'income' },
+                    { label: '{% if lang == "sv" %}Kapitaluttag netto{% else %}Kapitaludtag netto{% endif %}', data: incomeData.capital_withdraw, stack: 'income' }
+                ]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    x: {
+                        stacked: true,
+                        title: { display: true, text: '{% if lang == "sv" %}Ålder (år){% else %}Alder (år){% endif %}' }
+                    },
+                    y: {
+                        stacked: true,
+                        title: { display: true, text: '{% if lang == "sv" %}Belopp (SEK/år){% else %}Beløb (SEK/år){% endif %}' },
+                        ticks: {
+                            callback(value) {
+                                return value.toLocaleString('da-SE');
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+    {% endif %}
+
+    // 3) Heatmap (pensionsalder vs. netto/md)
+    {% if results.heatmap_data %}
+    const heat = {{ results.heatmap_data | tojson }};
+    const heatCanvas = document.getElementById('heatmap');
+    if (heatCanvas) {
+        const ctxHeat = heatCanvas.getContext('2d');
+
+        const heatData = [];
+        for (let yi = 0; yi < heat.net_month.length; yi++) {
+            for (let xi = 0; xi < heat.ages.length; xi++) {
+                const minBal = heat.min_balance[yi][xi];
+                const failed = heat.failed[yi][xi] === 1;
+                heatData.push({
+                    x: heat.ages[xi],
+                    y: heat.net_month[yi],
+                    v: minBal,
+                    failed: failed
+                });
+            }
+        }
+
+        new Chart(ctxHeat, {
+            type: 'matrix',
+            data: {
+                datasets: [{
+                    label: 'Plan-robusthed',
+                    data: heatData,
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.5)',
+                    width(ctx) {
+                        const chart = ctx.chart;
+                        const xAxis = chart.scales.x;
+                        return (xAxis.right - xAxis.left) / heat.ages.length * 0.9;
+                    },
+                    height(ctx) {
+                        const chart = ctx.chart;
+                        const yAxis = chart.scales.y;
+                        const cellH = (yAxis.bottom - yAxis.top) / heat.net_month.length;
+                        return cellH * 0.7;
+                    },
+                    backgroundColor(context) {
+                        const raw = context.raw;
+                        const value = raw.v;
+                        const failed = raw.failed;
+                        if (failed) return 'rgba(220, 53, 69, 0.85)';   // rød/röd
+                        if (value < 1000000) return 'rgba(255, 193, 7, 0.85)'; // gul
+                        return 'rgba(40, 167, 69, 0.85)';                     // grøn
+                    }
+                }]
+            },
+            options: {
+                responsive: true,
+                layout: {
+                    padding: { top: 10, bottom: 30 }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label(ctx) {
+                                const raw = ctx.raw;
+                                const age = Math.round(raw.x);
+                                const net = raw.y;
+                                const mb = raw.v;
+                                const status = raw.failed
+                                    ? '{% if lang == "sv" %}Planen håller inte{% else %}Planen holder ikke{% endif %}'
+                                    : (mb < 500000
+                                        ? '{% if lang == "sv" %}Planen är sårbar{% else %}Planen er sårbar{% endif %}'
+                                        : '{% if lang == "sv" %}Planen är robust{% else %}Planen er robust{% endif %}');
+                                return [
+                                    '{% if lang == "sv" %}Pensionsålder:{% else %}Pensionsalder:{% endif %} ' + age + ' år',
+                                    'Netto: ' + net.toLocaleString('da-SE') + ' SEK/{% if lang == "sv" %}mån{% else %}md{% endif %}',
+                                    '{% if lang == "sv" %}Minimikapital:{% else %}Min. kapital:{% endif %} ' + mb.toLocaleString('da-SE') + ' SEK',
+                                    status
+                                ];
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        type: 'linear',
+                        offset: true,
+                        title: { display: true, text: '{% if lang == "sv" %}Pensionsålder (år){% else %}Pensionsalder (år){% endif %}' },
+                        ticks: {
+                            stepSize: 1,
+                            callback(value) {
+                                return Math.round(value);
+                            }
+                        }
+                    },
+                    y: {
+                        type: 'linear',
+                        offset: true,
+                        title: { display: true, text: '{% if lang == "sv" %}Nettouttag per månad (SEK){% else %}Nettoforbrug pr. måned (SEK){% endif %}' },
+                        ticks: {
+                            callback(value) {
+                                return value.toLocaleString('da-SE');
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+    {% endif %}
+</script>
+{% endif %}
+
+</body>
+</html>
